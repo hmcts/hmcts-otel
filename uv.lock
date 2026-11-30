@@ -1133,8 +1133,8 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.24.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8.0" },
-    { name = "sentry-sdk", marker = "extra == 'dev'", specifier = ">=2.40.0" },
-    { name = "sentry-sdk", marker = "extra == 'sentry'", specifier = ">=2.40.0" },
+    { name = "sentry-sdk", marker = "extra == 'dev'", specifier = ">=2.40.0,<3" },
+    { name = "sentry-sdk", marker = "extra == 'sentry'", specifier = ">=2.40.0,<3" },
     { name = "uvicorn", marker = "extra == 'dev'", specifier = ">=0.30.0" },
 ]
 provides-extras = ["fastapi", "sqlalchemy", "sentry", "entra", "dev"]

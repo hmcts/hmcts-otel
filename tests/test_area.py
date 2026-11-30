@@ -29,28 +29,10 @@ from hmcts_otel import (
 )
 from hmcts_otel import conventions as c
 from hmcts_otel.fastapi import area_dependency, create_telemetry_relay_router, instrument_fastapi
-from hmcts_otel.settings import TelemetrySettings
-from hmcts_otel.testing import TelemetryCapture, capture_telemetry
+from hmcts_otel.testing import TelemetryCapture
+from tests.telemetry_helpers import dropped, log_attributes
 
 log = logging.getLogger("tests.area")
-
-
-@pytest.fixture
-def lenient() -> Iterator[TelemetryCapture]:
-    settings = TelemetrySettings(service_name="t", connection_string=None, sentry_dsn=None, strict=False)
-    with capture_telemetry(settings) as capture:
-        yield capture
-
-
-def _log_attributes(tel: TelemetryCapture, body: str) -> dict[str, object]:
-    (record,) = [r for r in tel.log_records() if r.body == body]
-    return dict(record.attributes or {})
-
-
-def _drops(tel: TelemetryCapture, reason: str) -> int:
-    return sum(
-        int(p["value"]) for p in tel.metric_points(c.METRIC_DROPPED_ATTRIBUTES) if p["attributes"]["reason"] == reason
-    )
 
 
 def test_everything_emitted_in_the_block_carries_the_area(tel: TelemetryCapture) -> None:
@@ -65,7 +47,7 @@ def test_everything_emitted_in_the_block_carries_the_area(tel: TelemetryCapture)
     assert current_area() is None
     assert {e[c.AREA] for e in tel.events()} == {"recording"}
     assert tel.event_names() == ["job.submitted", "upload.started", "upload.completed"]
-    assert _log_attributes(tel, "inside the stage")[c.AREA] == "recording"
+    assert log_attributes(tel, "inside the stage")[c.AREA] == "recording"
     assert {span.attributes[c.AREA] for span in tel.finished_spans()} == {"recording"}
 
 
@@ -76,7 +58,7 @@ def test_nothing_outside_a_block_carries_one(tel: TelemetryCapture) -> None:
     with get_tracer().start_as_current_span("shared span"):
         pass
     assert c.AREA not in tel.events("health.checked")[0]
-    assert c.AREA not in _log_attributes(tel, "shared")
+    assert c.AREA not in log_attributes(tel, "shared")
     assert c.AREA not in tel.finished_spans()[0].attributes
 
 
@@ -122,7 +104,7 @@ def test_a_caller_cannot_set_it_as_an_attribute(tel: TelemetryCapture) -> None:
         record_event("job.finished", {c.AREA: "recording"})
     assert c.AREA not in tel.events("job.submitted")[0]
     assert tel.events("job.finished")[0][c.AREA] == "dictation"  # metadata wins
-    assert _drops(tel, "reserved") == 2
+    assert dropped(tel, "reserved") == 2
 
 
 def test_the_browser_relay_cannot_set_it(tel: TelemetryCapture) -> None:
@@ -139,7 +121,7 @@ def test_the_browser_relay_cannot_set_it(tel: TelemetryCapture) -> None:
     (event,) = tel.events("ui.clicked")
     assert c.AREA not in event
     assert event[c.EVENT_SOURCE] == EventSource.BROWSER.value
-    assert _drops(tel, "reserved") == 1
+    assert dropped(tel, "reserved") == 1
 
 
 @pytest.mark.parametrize("name", ["Recording", "recording area", "x" * 40, "", "PA/50123/2024"])
@@ -253,7 +235,7 @@ def test_area_dependency_lasts_for_the_rest_of_the_request(tel: TelemetryCapture
     assert client.get("/later").json() == {"ok": True}
     assert client.get("/stream").content == b"x"
 
-    assert _log_attributes(tel, "job lookup failed")[c.AREA] == "recording"
+    assert log_attributes(tel, "job lookup failed")[c.AREA] == "recording"
     assert tel.events("cleanup.done")[0][c.AREA] == "recording"
     assert tel.events("chunk.sent")[0][c.AREA] == "recording"
     assert _server_spans(tel)["/failing"] == "recording"
@@ -294,17 +276,17 @@ def test_a_log_record_cannot_carry_a_caller_supplied_area(tel: TelemetryCapture)
     with area("dictation"):
         log.warning("inside", extra={c.AREA: "recording"})
         log.warning("plain")
-    assert c.AREA not in _log_attributes(tel, "outside")
-    assert _log_attributes(tel, "inside")[c.AREA] == "dictation"
-    assert _log_attributes(tel, "plain")[c.AREA] == "dictation"
-    assert _drops(tel, "reserved") == 2
+    assert c.AREA not in log_attributes(tel, "outside")
+    assert log_attributes(tel, "inside")[c.AREA] == "dictation"
+    assert log_attributes(tel, "plain")[c.AREA] == "dictation"
+    assert dropped(tel, "reserved") == 2
 
 
 def test_a_caller_supplied_area_is_dropped_even_when_it_equals_the_context(tel: TelemetryCapture) -> None:
     with area("dictation"):
         log.warning("same value", extra={c.AREA: "dictation"})
-    assert _log_attributes(tel, "same value")[c.AREA] == "dictation"  # from the context
-    assert _drops(tel, "reserved") == 1
+    assert log_attributes(tel, "same value")[c.AREA] == "dictation"  # from the context
+    assert dropped(tel, "reserved") == 1
 
 
 def test_a_caller_area_is_never_compared(tel: TelemetryCapture) -> None:
@@ -319,8 +301,8 @@ def test_a_caller_area_is_never_compared(tel: TelemetryCapture) -> None:
 
     with area("dictation"):
         log.warning("hostile", extra={c.AREA: Hostile()})  # must not raise
-    assert _log_attributes(tel, "hostile")[c.AREA] == "dictation"
-    assert _drops(tel, "reserved") == 1
+    assert log_attributes(tel, "hostile")[c.AREA] == "dictation"
+    assert dropped(tel, "reserved") == 1
 
 
 def test_the_context_area_survives_every_handler_pass() -> None:

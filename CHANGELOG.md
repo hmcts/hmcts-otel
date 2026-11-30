@@ -20,6 +20,11 @@ All notable changes to this project are documented here. The format follows
   misuse: raised in strict mode, otherwise counted, and the jurisdiction in force is
   unchanged. Needed by transcribe-api, used by more than one jurisdiction (DIAAT-205).
 
+### Fixed
+- **sentry-sdk is capped below 3.** The Sentry integration uses the 2.x API
+  (`start_transaction`, the event hooks), which sentry-sdk 3.0 removed or changed;
+  without a cap, a fresh install picked up 3.x and its scrubbing tests failed.
+
 ## [0.3.0] - 2026-10-29
 
 ### Added

@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Iterator
 
 import pytest
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Request
@@ -28,28 +27,10 @@ from hmcts_otel import (
 )
 from hmcts_otel import conventions as c
 from hmcts_otel.fastapi import create_telemetry_relay_router, instrument_fastapi, set_request_jurisdiction
-from hmcts_otel.settings import TelemetrySettings
-from hmcts_otel.testing import TelemetryCapture, capture_telemetry
+from hmcts_otel.testing import TelemetryCapture
+from tests.telemetry_helpers import dropped, log_attributes
 
 log = logging.getLogger("tests.jurisdiction")
-
-
-@pytest.fixture
-def lenient() -> Iterator[TelemetryCapture]:
-    settings = TelemetrySettings(service_name="t", connection_string=None, sentry_dsn=None, strict=False)
-    with capture_telemetry(settings) as capture:
-        yield capture
-
-
-def _log_attributes(tel: TelemetryCapture, body: str) -> dict[str, object]:
-    (record,) = [r for r in tel.log_records() if r.body == body]
-    return dict(record.attributes or {})
-
-
-def _drops(tel: TelemetryCapture, reason: str) -> int:
-    return sum(
-        int(p["value"]) for p in tel.metric_points(c.METRIC_DROPPED_ATTRIBUTES) if p["attributes"]["reason"] == reason
-    )
 
 
 def test_everything_emitted_in_the_block_carries_the_jurisdiction(tel: TelemetryCapture) -> None:
@@ -63,7 +44,7 @@ def test_everything_emitted_in_the_block_carries_the_jurisdiction(tel: Telemetry
 
     assert current_jurisdiction() is None
     assert {e[c.JURISDICTION] for e in tel.events()} == {"ET"}
-    assert _log_attributes(tel, "inside the stage")[c.JURISDICTION] == "ET"
+    assert log_attributes(tel, "inside the stage")[c.JURISDICTION] == "ET"
     assert {span.attributes[c.JURISDICTION] for span in tel.finished_spans()} == {"ET"}
 
 
@@ -74,7 +55,7 @@ def test_nothing_outside_a_block_carries_one(tel: TelemetryCapture) -> None:
     with get_tracer().start_as_current_span("shared span"):
         pass
     assert c.JURISDICTION not in tel.events("health.checked")[0]
-    assert c.JURISDICTION not in _log_attributes(tel, "shared")
+    assert c.JURISDICTION not in log_attributes(tel, "shared")
     assert c.JURISDICTION not in tel.finished_spans()[0].attributes
 
 
@@ -110,7 +91,7 @@ def test_area_and_jurisdiction_are_independent(tel: TelemetryCapture) -> None:
         log.warning("both")
     event = tel.events("job.submitted")[0]
     assert (event[c.AREA], event[c.JURISDICTION]) == ("recording", "IAC")
-    attrs = _log_attributes(tel, "both")
+    attrs = log_attributes(tel, "both")
     assert (attrs[c.AREA], attrs[c.JURISDICTION]) == ("recording", "IAC")
 
 
@@ -129,7 +110,7 @@ def test_a_caller_cannot_set_it_as_an_attribute(tel: TelemetryCapture) -> None:
         record_event("job.finished", {c.JURISDICTION: "ET"})
     assert c.JURISDICTION not in tel.events("job.submitted")[0]
     assert tel.events("job.finished")[0][c.JURISDICTION] == "IAC"  # metadata wins
-    assert _drops(tel, "reserved") == 2
+    assert dropped(tel, "reserved") == 2
 
 
 def test_the_browser_relay_cannot_set_it(tel: TelemetryCapture) -> None:
@@ -144,7 +125,7 @@ def test_the_browser_relay_cannot_set_it(tel: TelemetryCapture) -> None:
     )
     assert resp.json() == {"accepted": 1, "rejected": 0}
     assert c.JURISDICTION not in tel.events("ui.clicked")[0]
-    assert _drops(tel, "reserved") == 1
+    assert dropped(tel, "reserved") == 1
 
 
 @pytest.mark.parametrize("code", ["", "x" * 33, "E T", "PA/50123/2024", "et@example.com"])
@@ -242,7 +223,7 @@ def test_set_request_jurisdiction_lasts_for_the_rest_of_the_request(tel: Telemet
     assert client.get("/failing", headers={"x-jurisdiction": "ET"}).status_code == 404
     assert client.get("/later", headers={"x-jurisdiction": "ET"}).json() == {"ok": True}
 
-    assert _log_attributes(tel, "job lookup failed")[c.JURISDICTION] == "ET"
+    assert log_attributes(tel, "job lookup failed")[c.JURISDICTION] == "ET"
     assert tel.events("cleanup.done")[0][c.JURISDICTION] == "ET"
     assert _server_spans(tel)["/failing"] == "ET"
 
@@ -260,18 +241,18 @@ def test_a_log_record_cannot_carry_a_caller_supplied_jurisdiction(tel: Telemetry
     with jurisdiction("IAC"):
         log.warning("inside", extra={c.JURISDICTION: "ET"})
         log.warning("plain")
-    assert c.JURISDICTION not in _log_attributes(tel, "outside")
-    assert _log_attributes(tel, "inside")[c.JURISDICTION] == "IAC"
-    assert _log_attributes(tel, "plain")[c.JURISDICTION] == "IAC"
-    assert _drops(tel, "reserved") == 2
+    assert c.JURISDICTION not in log_attributes(tel, "outside")
+    assert log_attributes(tel, "inside")[c.JURISDICTION] == "IAC"
+    assert log_attributes(tel, "plain")[c.JURISDICTION] == "IAC"
+    assert dropped(tel, "reserved") == 2
 
 
 def test_caller_supplied_area_and_jurisdiction_are_both_dropped(tel: TelemetryCapture) -> None:
     with area("dictation"), jurisdiction("IAC"):
         log.warning("both supplied", extra={c.AREA: "recording", c.JURISDICTION: "ET"})
-    attrs = _log_attributes(tel, "both supplied")
+    attrs = log_attributes(tel, "both supplied")
     assert (attrs[c.AREA], attrs[c.JURISDICTION]) == ("dictation", "IAC")
-    assert _drops(tel, "reserved") == 2
+    assert dropped(tel, "reserved") == 2
 
 
 def test_the_context_jurisdiction_survives_every_handler_pass() -> None:

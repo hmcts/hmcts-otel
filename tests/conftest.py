@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from hmcts_otel import TelemetrySchema, is_configured, shutdown_telemetry
+from hmcts_otel.settings import TelemetrySettings
 from hmcts_otel.testing import TelemetryCapture, capture_telemetry
 
 
@@ -31,6 +32,14 @@ def _isolate(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 @pytest.fixture
 def tel() -> Iterator[TelemetryCapture]:
     with capture_telemetry() as capture:
+        yield capture
+
+
+@pytest.fixture
+def lenient() -> Iterator[TelemetryCapture]:
+    """Production behaviour: strict mode off, so misuse is counted, not raised."""
+    settings = TelemetrySettings(service_name="t", connection_string=None, sentry_dsn=None, strict=False)
+    with capture_telemetry(settings) as capture:
         yield capture
 
 
