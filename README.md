@@ -234,6 +234,36 @@ with area("recording"):
   endpoint. Work started with `run_in_executor` or a new thread does not inherit it.
 - Names are lower-case snake case (`[a-z][a-z0-9_]{0,31}`).
 
+## Jurisdictions
+
+A service used by more than one jurisdiction puts each piece of work in its
+jurisdiction, by code. Events, stage events, log records and spans emitted inside
+carry `hmcts.jurisdiction`, so every App Insights table can be filtered, and alerts
+split, by jurisdiction. Metrics do not: their dimensions are explicit.
+
+```python
+from fastapi import Depends
+from hmcts_otel import jurisdiction
+from hmcts_otel.fastapi import set_request_jurisdiction
+
+
+# A request: once authentication has checked the jurisdiction, from an async
+# dependency, for the rest of the request and its request span.
+async def jurisdiction_telemetry(active: ActiveJurisdiction = Depends(get_active_jurisdiction)) -> None:
+    set_request_jurisdiction(active.code)
+
+
+# A worker, for the job it picked up.
+with jurisdiction(job.jurisdiction_code):
+    process(job)
+```
+
+- It is metadata, set from the context only, as `hmcts.area` is.
+- Unset means work that belongs to no jurisdiction (health checks, global admin).
+- Set it from an **async** dependency or a middleware, as with `area()`.
+- Codes are letters, digits, `_` and `-` (`[A-Za-z0-9_-]{1,32}`): never a name or a
+  case reference.
+
 ## Asynchronous jobs
 
 Store the trace context on the job when it is created, and link to it when the

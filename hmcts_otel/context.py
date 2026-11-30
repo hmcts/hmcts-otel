@@ -1,4 +1,5 @@
-"""Journey, area and request context carried on every span, log record and event."""
+"""Journey, area, jurisdiction and request context carried on every span, log record
+and event."""
 
 from __future__ import annotations
 
@@ -48,6 +49,7 @@ _request_id: ContextVar[str | None] = ContextVar("hmcts_otel_request_id", defaul
 # Name of the innermost ``stage()`` block, set by ``stages.stage``.
 _stage: ContextVar[str | None] = ContextVar("hmcts_otel_stage", default=None)
 _area: ContextVar[str | None] = ContextVar("hmcts_otel_area", default=None)
+_jurisdiction: ContextVar[str | None] = ContextVar("hmcts_otel_jurisdiction", default=None)
 
 
 @contextmanager
@@ -137,6 +139,67 @@ def current_area() -> str | None:
     return _area.get()
 
 
+@contextmanager
+def jurisdiction(code: str) -> Iterator[str | None]:
+    """Mark everything emitted inside the block as belonging to a jurisdiction.
+
+    For a service used by more than one jurisdiction (e.g. ``IAC`` and ``ET``), so
+    every signal can be filtered and alerted on by jurisdiction: events, stage events,
+    log records and spans started in the block carry ``hmcts.jurisdiction``. Metrics
+    do not: their dimensions are explicit. It is metadata, so callers and the browser
+    relay cannot set it as an attribute. Pass the jurisdiction's code, never its name.
+
+    Behaves as ``area()``: works across ``await`` boundaries, the innermost block
+    wins, and work started with ``run_in_executor`` or a new thread does not inherit
+    it. For a request, whose jurisdiction is known once the user is authenticated,
+    use ``hmcts_otel.fastapi.set_request_jurisdiction`` instead. A malformed code is
+    rejected: in strict mode ``ValueError`` is raised; otherwise the misuse is counted
+    and the jurisdiction in force is unchanged. Yields the jurisdiction in force
+    inside the block.
+    """
+    checked = _checked_jurisdiction(code)
+    if checked is None:
+        yield _jurisdiction.get()
+        return
+    previous = _jurisdiction.get()
+    token = _jurisdiction.set(checked)
+    try:
+        yield checked
+    finally:
+        _restore(_jurisdiction, token, previous)
+
+
+def _checked_jurisdiction(code: object) -> str | None:
+    """``code`` if it is a valid jurisdiction code, else None after reporting the misuse."""
+    from hmcts_otel import _guard
+
+    try:
+        if not isinstance(code, str):
+            raise ValueError("a jurisdiction code is a string")
+        return default_schema.check_identifier(c.JURISDICTION, code)
+    except ValueError as exc:
+        _guard.invalid("jurisdiction", f"invalid jurisdiction: {exc}")
+        return None
+
+
+def _set_jurisdiction_for_context(code: str) -> str | None:
+    """Set the jurisdiction for the rest of the current context, with no way back.
+
+    As ``_set_area_for_context``: for work that owns its context, such as one
+    request. Misuse is handled as in ``jurisdiction()``. Returns the jurisdiction in
+    force.
+    """
+    checked = _checked_jurisdiction(code)
+    if checked is not None:
+        _jurisdiction.set(checked)
+    return _jurisdiction.get()
+
+
+def current_jurisdiction() -> str | None:
+    """The ``jurisdiction()`` of the current context, or None (not jurisdiction work)."""
+    return _jurisdiction.get()
+
+
 def _restore(var: ContextVar[Any], token: Token[Any], previous: Any) -> None:
     """Undo a ``set`` without ever raising.
 
@@ -195,7 +258,7 @@ def request_id_context(request_id: str) -> Iterator[str]:
 
 
 def context_attributes() -> dict[str, str]:
-    """Journey, area and request attributes for the current context."""
+    """Journey, area, jurisdiction and request attributes for the current context."""
     attrs: dict[str, str] = {}
     current = _journey.get()
     if current is not None:
@@ -203,6 +266,9 @@ def context_attributes() -> dict[str, str]:
     current_area_name = _area.get()
     if current_area_name is not None:
         attrs[c.AREA] = current_area_name
+    current_jurisdiction_code = _jurisdiction.get()
+    if current_jurisdiction_code is not None:
+        attrs[c.JURISDICTION] = current_jurisdiction_code
     rid = _request_id.get()
     if rid is not None:
         attrs[c.REQUEST_ID] = rid
@@ -210,7 +276,7 @@ def context_attributes() -> dict[str, str]:
 
 
 class JourneySpanProcessor(SpanProcessor):
-    """Adds journey, area and request attributes to every span when it starts."""
+    """Adds journey, area, jurisdiction and request attributes to every span when it starts."""
 
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
         attrs = context_attributes()

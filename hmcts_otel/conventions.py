@@ -52,6 +52,10 @@ REQUEST_ID = "hmcts.request.id"
 # set with ``area()`` for everything emitted inside the block. Not a resource
 # attribute: one process can serve several areas.
 AREA = "hmcts.area"
+# Jurisdiction the work belongs to (e.g. IAC, ET), set with ``jurisdiction()`` for
+# everything emitted inside the block. Not a resource attribute: one process serves
+# several jurisdictions.
+JURISDICTION = "hmcts.jurisdiction"
 
 # Log records carrying this attribute are exported to App Insights as custom
 # events (customEvents / AppEvents) rather than traces.

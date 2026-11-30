@@ -28,7 +28,13 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from hmcts_otel import _guard, _state
 from hmcts_otel import conventions as c
 from hmcts_otel._logging import capture_uvicorn_loggers, uvicorn_needs_capture
-from hmcts_otel.context import Journey, _set_area_for_context, is_valid_request_id, request_id_context
+from hmcts_otel.context import (
+    Journey,
+    _set_area_for_context,
+    _set_jurisdiction_for_context,
+    is_valid_request_id,
+    request_id_context,
+)
 from hmcts_otel.conventions import EventClass, EventSource
 from hmcts_otel.events import record_event
 from hmcts_otel.schema import TelemetrySchema, default_schema
@@ -152,6 +158,29 @@ def area_dependency(name: str) -> Callable[[], Awaitable[None]]:
             _guard.internal_error("area_dependency", exc)
 
     return in_area
+
+
+def set_request_jurisdiction(code: str) -> str | None:
+    """Put the rest of the current request in a jurisdiction, by its code.
+
+    Call it from an **async** dependency (or a middleware) once the request's
+    jurisdiction is known, typically after authentication has checked the user may
+    work in it: events, stage events, log records and spans emitted from then on carry
+    ``hmcts.jurisdiction`` (see ``jurisdiction()``), exception handlers, background
+    tasks and streamed bodies included. The current span (the request's span, unless
+    another span is current) is stamped too. From a sync dependency it has no effect
+    on the endpoint: FastAPI runs those in a thread pool, in a copy of the context. An
+    invalid code is misuse (raised in strict mode, otherwise counted, and the request
+    keeps the jurisdiction it had). Returns the jurisdiction in force.
+    """
+    current = _set_jurisdiction_for_context(code)
+    if current is None:
+        return None
+    try:
+        trace.get_current_span().set_attribute(c.JURISDICTION, current)
+    except Exception as exc:  # telemetry never fails the request
+        _guard.internal_error("set_request_jurisdiction", exc)
+    return current
 
 
 def instrument_fastapi(app: FastAPI, settings: TelemetrySettings | None = None, *, request_id: bool = True) -> None:

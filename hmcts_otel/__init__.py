@@ -20,10 +20,12 @@ from hmcts_otel.context import (
     area,
     current_area,
     current_journey,
+    current_jurisdiction,
     current_stage,
     get_request_id,
     is_valid_request_id,
     journey,
+    jurisdiction,
     request_id_context,
 )
 from hmcts_otel.conventions import EventClass, EventSource, Outcome, SpeechMode, TokenType
@@ -63,6 +65,7 @@ __all__ = [
     "current_ai_feature",
     "current_area",
     "current_journey",
+    "current_jurisdiction",
     "current_stage",
     "default_redactor",
     "default_schema",
@@ -73,6 +76,7 @@ __all__ = [
     "is_configured",
     "is_valid_request_id",
     "journey",
+    "jurisdiction",
     "links_from",
     "record_event",
     "record_llm_usage",
