@@ -30,9 +30,11 @@ _EXCEPTION_KEYS = frozenset({"exception.type", "exception.message", "exception.s
 # Records whose exception attributes this package built. Identity-based, so it cannot
 # be forged through ``extra=`` (which can set any attribute name).
 _FORMATTED_RECORDS: weakref.WeakSet[logging.LogRecord] = weakref.WeakSet()
-# Records whose ``hmcts.area`` ContextFilter set from the context. Identity-based for
-# the same reason: any other ``hmcts.area`` on a record came from the caller.
-_AREA_RECORDS: weakref.WeakSet[logging.LogRecord] = weakref.WeakSet()
+# Context-only attributes: taken from the context, never from a caller's ``extra``.
+_CONTEXT_ONLY = (c.AREA, c.JURISDICTION)
+# Records whose context-only attributes ContextFilter set from the context.
+# Identity-based for the same reason: any other one on a record came from the caller.
+_CONTEXT_RECORDS: weakref.WeakSet[logging.LogRecord] = weakref.WeakSet()
 
 _RESERVED = frozenset(vars(logging.LogRecord("x", logging.INFO, "x", 0, "x", None, None)).keys()) | {
     "message",
@@ -143,23 +145,27 @@ class RedactingFilter(logging.Filter):
 
 
 class ContextFilter(logging.Filter):
-    """Adds journey, area and request attributes. Explicit ``extra`` values win,
-    except for ``hmcts.area``, which comes from the context only."""
+    """Adds journey, area, jurisdiction and request attributes. Explicit ``extra``
+    values win, except for ``hmcts.area`` and ``hmcts.jurisdiction``, which come from
+    the context only."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if record.name == EVENTS_LOGGER:
             return True
         # A caller's value is never compared (its __eq__ could raise or lie): any
-        # hmcts.area this filter did not set is dropped and counted.
-        if c.AREA in record.__dict__ and record not in _AREA_RECORDS:
-            del record.__dict__[c.AREA]
-            from hmcts_otel.events import report_dropped  # events imports this module
+        # context-only attribute this filter did not set is dropped and counted.
+        if record not in _CONTEXT_RECORDS:
+            dropped = [key for key in _CONTEXT_ONLY if key in record.__dict__]
+            if dropped:
+                for key in dropped:
+                    del record.__dict__[key]
+                from hmcts_otel.events import report_dropped  # events imports this module
 
-            report_dropped([(c.AREA, "reserved")], where="log")
+                report_dropped([(key, "reserved") for key in dropped], where="log")
         for key, value in context_attributes().items():
-            if key == c.AREA:
+            if key in _CONTEXT_ONLY:
                 record.__dict__[key] = value
-                _AREA_RECORDS.add(record)
+                _CONTEXT_RECORDS.add(record)
             else:
                 record.__dict__.setdefault(key, value)
         return True

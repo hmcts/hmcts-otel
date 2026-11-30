@@ -34,6 +34,7 @@ _CODE_PATTERN = r"[A-Za-z0-9_.:-]{1,64}"
 _SLUG_PATTERN = r"[a-z0-9][a-z0-9_.-]{0,63}"
 _STAGE_PATTERN = r"[a-z][a-z0-9_.]{0,63}"
 _AREA_PATTERN = r"[a-z][a-z0-9_]{0,31}"
+_JURISDICTION_PATTERN = r"[A-Za-z0-9_-]{1,32}"
 
 
 @dataclass(frozen=True)
@@ -88,7 +89,7 @@ class EventSpec:
 
 _JOURNEY_KEYS = (c.JOURNEY_TYPE, c.JOURNEY_ID, c.JOURNEY_PARENT_ID)
 
-# Event metadata hmcts-otel sets itself, from the call, the journey and area context
+# Event metadata hmcts-otel sets itself, from the call, the journey, area and jurisdiction context
 # and the request: never taken from caller-supplied attributes, on any path. A caller (or a
 # browser via the relay) passing one has it dropped and counted (reason "reserved").
 # The request ID is reserved too, except on an event whose registration lists it
@@ -100,6 +101,7 @@ METADATA_KEYS: frozenset[str] = frozenset(
         c.JOURNEY_ID,
         c.JOURNEY_PARENT_ID,
         c.AREA,
+        c.JURISDICTION,
         c.EVENT_SOURCE,
         c.EVENT_CLASS,
         c.DURATION_MS,
@@ -120,6 +122,11 @@ def _core_attributes() -> list[AttributeSpec]:
             c.AREA,
             description="Product area the signal belongs to, e.g. dictation or recording (set with area()).",
             pattern=_AREA_PATTERN,
+        ),
+        AttributeSpec(
+            c.JURISDICTION,
+            description="Jurisdiction the work belongs to, by code, e.g. IAC or ET (set with jurisdiction()).",
+            pattern=_JURISDICTION_PATTERN,
         ),
         AttributeSpec(c.STAGE, description="Stage name.", pattern=_STAGE_PATTERN),
         AttributeSpec(

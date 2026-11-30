@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - unreleased
+
+### Added
+- **`hmcts.jurisdiction`: the jurisdiction the work belongs to, by code (e.g. `IAC`,
+  `ET`)**, so dashboards and alerts can be filtered and split by jurisdiction.
+  `jurisdiction("ET")` (a context manager, like `area()`) stamps it on custom events,
+  stage events, log records and spans started inside the block; for a request,
+  `hmcts_otel.fastapi.set_request_jurisdiction(code)`, called from an async
+  dependency once authentication has checked the jurisdiction, sets it for the rest
+  of the request (exception handlers, background tasks and streamed bodies included)
+  and stamps the request span. `current_jurisdiction()` returns it. Like `hmcts.area`
+  it is metadata: a caller's or a browser's attribute is dropped (reason "reserved"),
+  metrics are not stamped, and Sentry events are tagged with it. An invalid code is
+  misuse: raised in strict mode, otherwise counted, and the jurisdiction in force is
+  unchanged. Needed by transcribe-api, used by more than one jurisdiction (DIAAT-205).
+
+### Fixed
+- **sentry-sdk is capped below 3.** The Sentry integration uses the 2.x API
+  (`start_transaction`, the event hooks), which sentry-sdk 3.0 removed or changed;
+  without a cap, a fresh install picked up 3.x and its scrubbing tests failed.
+
 ## [0.3.0] - 2026-10-29
 
 ### Added
